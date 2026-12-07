@@ -24,7 +24,6 @@ Web proxying is done by calling the `.web()` method on a Proxy instance. You can
 //
 httpProxy.createProxyServer({
   target: 'https://google.com',
-  agent : https.globalAgent,
   headers: {
     host: 'google.com'
   }

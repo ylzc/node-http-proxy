@@ -3,12 +3,12 @@
   "description": "packages required to run the examples",
   "version": "0.0.0",
   "dependencies": {
-    "agentkeepalive": "^4.6.0",
     "colors": "~1.4.0",
     "connect-restreamer": "~1.0.3",
     "request": "~2.88.0",
     "socket.io": "~4.8.4",
     "socket.io-client": "~4.8.4",
-    "sse": "^0.0.8"
+    "sse": "^0.0.8",
+    "undici": "^8"
   }
 }

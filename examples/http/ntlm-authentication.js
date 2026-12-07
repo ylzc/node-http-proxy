@@ -1,16 +1,8 @@
 var httpProxy = require('../../lib/http-proxy');
-var Agent = require('agentkeepalive');
+var { Agent } = require('undici');
+var dispatcher = new Agent({ connections: 100, keepAliveTimeout: 30000 });
 
-var agent =  new Agent({
-  maxSockets: 100,
-  keepAlive: true,
-  maxFreeSockets: 10,
-  keepAliveMsecs:1000,
-  timeout: 60000,
-  keepAliveTimeout: 30000 // free socket keepalive for 30 seconds
-});
-
-var proxy = httpProxy.createProxy({ target: 'http://whatever.com', agent: agent });
+var proxy = httpProxy.createProxy({ target: 'http://whatever.com', undici: dispatcher });
 
 //
 // Modify headers of the response before it gets sent

@@ -27,7 +27,9 @@ export type CookieRewrite = string | Record<string, string | null>
 export interface ProxyOptions {
   target?: string | URL | Target
   forward?: string | URL | Target
+  /** @deprecated Ignored. Use undici to supply a Dispatcher. */
   agent?: Agent | false
+  /** A caller-owned Dispatcher. The deprecated false value uses the default pool and warns once at startup. */
   undici?: Dispatcher | false
   ssl?: ServerOptions
   ws?: boolean

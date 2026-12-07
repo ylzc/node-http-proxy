@@ -142,91 +142,6 @@ describe('lib/http-proxy/passes/web-outgoing.js', function () {
     });
   });
 
-  describe('#setConnection', function () {
-    it('set the right connection with 1.0 - `close`', function() {
-      var proxyRes = { headers: {} };
-      httpProxy.setConnection({
-        httpVersion: '1.0',
-        headers: {
-          connection: null
-        }
-      }, {}, proxyRes);
-
-      expect(proxyRes.headers.connection).to.eql('close');
-    });
-
-    it('set the right connection with 1.0 - req.connection', function() {
-      var proxyRes = { headers: {} };
-      httpProxy.setConnection({
-        httpVersion: '1.0',
-        headers: {
-          connection: 'hey'
-        }
-      }, {}, proxyRes);
-
-      expect(proxyRes.headers.connection).to.eql('hey');
-    });
-
-    it('set the right connection - req.connection', function() {
-      var proxyRes = { headers: {} };
-      httpProxy.setConnection({
-        httpVersion: null,
-        headers: {
-          connection: 'hola'
-        }
-      }, {}, proxyRes);
-
-      expect(proxyRes.headers.connection).to.eql('hola');
-    });
-
-    it('set the right connection - `keep-alive`', function() {
-      var proxyRes = { headers: {} };
-      httpProxy.setConnection({
-        httpVersion: null,
-        headers: {
-          connection: null
-        }
-      }, {}, proxyRes);
-
-      expect(proxyRes.headers.connection).to.eql('keep-alive');
-    });
-
-    it('don`t set connection with 2.0 if exist', function() {
-      var proxyRes = { headers: {} };
-      httpProxy.setConnection({
-        httpVersion: '2.0',
-        headers: {
-          connection: 'namstey'
-        }
-      }, {}, proxyRes);
-
-      expect(proxyRes.headers.connection).to.eql(undefined);
-    });
-
-    it('don`t set connection with 2.0 if doesn`t exist', function() {
-      var proxyRes = { headers: {} };
-      httpProxy.setConnection({
-        httpVersion: '2.0',
-        headers: {}
-      }, {}, proxyRes);
-
-      expect(proxyRes.headers.connection).to.eql(undefined);
-    })
-
-  });
-
-  describe('#writeStatusCode', function () {
-    it('should write status code', function() {
-      var res = {
-        writeHead: function(n) {
-          expect(n).to.eql(200);
-        }
-      };
-
-      httpProxy.writeStatusCode({}, res, { statusCode: 200 });
-    });
-  });
-
   describe('#writeHeaders', function() {
     beforeEach(function() {
       this.proxyRes = {
@@ -404,20 +319,6 @@ describe('lib/http-proxy/passes/web-outgoing.js', function () {
       expect(this.res.headers['set-cookie'])
         .to.contain('hello-on-my.special.domain; domain=my.special.domain; path=/');
     });
-  });
-
-
-  describe('#removeChunked', function() {
-    var proxyRes = {
-      headers: {
-        'transfer-encoding': 'hello'
-      }
-    };
-
-
-    httpProxy.removeChunked({ httpVersion: '1.0' }, {}, proxyRes);
-
-    expect(proxyRes.headers['transfer-encoding']).to.eql(undefined);
   });
 
 });

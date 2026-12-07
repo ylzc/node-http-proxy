@@ -4,8 +4,9 @@ import type {
   OutgoingHttpHeaders,
   ServerResponse,
 } from 'node:http'
-import type { Dispatcher } from 'undici'
-import { authority, outgoingPath } from './common.js'
+import { PassThrough, type Readable } from 'node:stream'
+import { interceptors, type Dispatcher } from 'undici'
+import { authority, isSSL, outgoingPath } from './common.js'
 import type { ProxyServer } from './http-proxy.js'
 import { setRedirectHostRewrite, writeHeaders } from './passes/web-outgoing.js'
 import type { ErrorCallback, ResolvedOptions, ResponseHead, Target } from './types.js'
@@ -23,7 +24,7 @@ const hopHeaders = [
   'proxy-authorization',
 ]
 
-function stripHopHeaders(headers: OutgoingHttpHeaders) {
+export function stripHopHeaders(headers: OutgoingHttpHeaders) {
   const connection = headers.connection
   if (connection && connection !== 'keep-alive' && connection !== 'close') {
     for (const token of String(connection).toLowerCase().split(',')) delete headers[token.trim()]
@@ -31,69 +32,11 @@ function stripHopHeaders(headers: OutgoingHttpHeaders) {
   for (const key of hopHeaders) delete headers[key]
 }
 
-export function canDispatch(
+export function buildRequest(
   req: IncomingMessage,
   options: ResolvedOptions,
   target: Target,
-  server: ProxyServer,
-) {
-  if (
-    options.undici === false ||
-    options.agent !== undefined ||
-    options.forward ||
-    options.followRedirects ||
-    options.selfHandleResponse ||
-    options.toProxy ||
-    options.proxyTimeout
-  )
-    return false
-
-  // Node agents, socket options and TLS credentials apply to individual upstream connections.
-  if (
-    options.localAddress ||
-    options.ssl ||
-    options.ca ||
-    options.secure === false ||
-    target.socketPath ||
-    target.pfx ||
-    target.key ||
-    target.cert ||
-    target.ca ||
-    target.passphrase ||
-    target.ciphers ||
-    target.secureProtocol
-  )
-    return false
-
-  if (target.protocol && target.protocol !== 'http:' && target.protocol !== 'https:') return false
-  if (
-    req.headers.expect ||
-    req.headers.upgrade ||
-    (options.headers && Object.keys(options.headers).some((key) => key.toLowerCase() === 'expect'))
-  )
-    return false
-
-  // Undici omits an empty body length for these methods. The legacy passes promise an explicit zero.
-  const method = options.method || req.method
-  if ((method === 'OPTIONS' || method === 'DELETE') && req.headers['content-length'] === '0')
-    return false
-
-  // Listeners may read or modify the actual ClientRequest and IncomingMessage.
-  return (
-    !server.listenerCount('proxyReq') &&
-    !server.listenerCount('proxyRes') &&
-    !server.listenerCount('end')
-  )
-}
-
-export function dispatch(
-  req: IncomingMessage,
-  res: ServerResponse,
-  options: ResolvedOptions,
-  target: Target,
-  dispatcher: Dispatcher,
-  server: ProxyServer,
-  callback?: ErrorCallback,
+  body: Readable | null = null,
 ) {
   const headers: IncomingHttpHeaders = { ...req.headers }
   for (const key in options.headers) {
@@ -101,25 +44,66 @@ export function dispatch(
     headers[key.toLowerCase()] = typeof value === 'number' ? String(value) : value
   }
   stripHopHeaders(headers)
+  // Node's downstream server handles the 100-continue exchange on this hop.
+  if (headers.expect?.toLowerCase() === '100-continue') delete headers.expect
   if (options.changeOrigin) headers.host = authority(target)
   if (options.auth && !headers.authorization)
     headers.authorization = 'Basic ' + Buffer.from(options.auth).toString('base64')
+  const protocol = target.protocol || 'http:'
+  if (!/^(?:https?|wss?):?$/.test(protocol))
+    throw new TypeError('Unsupported upstream protocol: ' + protocol)
+  const origin =
+    (isSSL.test(protocol) ? 'https://' : 'http://') +
+    authority(target, target.hostname || target.host || 'localhost')
+  return {
+    origin,
+    path: outgoingPath(req, options, target) || '/',
+    method: options.method || req.method || 'GET',
+    headers,
+    body,
+    headersTimeout: options.proxyTimeout,
+    bodyTimeout: options.proxyTimeout,
+  }
+}
 
+export function proxyError(cause: NodeJS.ErrnoException) {
+  if (
+    cause.code === 'UND_ERR_SOCKET' ||
+    cause.code === 'UND_ERR_HEADERS_TIMEOUT' ||
+    cause.code === 'UND_ERR_BODY_TIMEOUT'
+  ) {
+    return Object.assign(new Error('socket hang up', { cause }), { code: 'ECONNRESET' })
+  }
+  return cause
+}
+
+export const redirect = interceptors.redirect({ maxRedirections: 21, throwOnMaxRedirect: true })
+
+export function dispatch(
+  req: IncomingMessage,
+  res: ServerResponse,
+  options: ResolvedOptions,
+  target: Target,
+  body: Readable | null,
+  server: ProxyServer,
+  callback?: ErrorCallback,
+) {
   let controller: Dispatcher.DispatchController | undefined
+  let stream: (PassThrough & ResponseHead) | undefined
   const resume = () => controller?.resume()
   const abort = () =>
     controller?.abort(Object.assign(new Error('socket hang up'), { code: 'ECONNRESET' }))
   const cleanup = () => {
     req.off('error', abort)
     res.off('close', abort)
-    res.off('drain', resume)
+    const output = stream || res
+    output.off('drain', resume)
+    if (options.forward) body?.destroy()
   }
   const onError = (cause: NodeJS.ErrnoException) => {
     cleanup()
-    const error =
-      cause.code === 'UND_ERR_SOCKET'
-        ? Object.assign(new Error('socket hang up', { cause }), { code: 'ECONNRESET' })
-        : cause
+    const error = proxyError(cause)
+    stream?.destroy(error)
     if (error.code === 'ECONNRESET' && (res.destroyed || req.socket.destroyed)) {
       server.emit('econnreset', error, req, res, target)
       return
@@ -130,62 +114,74 @@ export function dispatch(
   }
   req.once('error', abort)
   res.once('close', abort)
-
-  const origin =
-    (target.protocol || 'http:') +
-    '//' +
-    authority(target, target.hostname || target.host || 'localhost')
-  const hasBody = !!req.headers['transfer-encoding'] || Number(req.headers['content-length']) > 0
   try {
-    dispatcher.dispatch(
-      {
-        origin,
-        path: outgoingPath(req, options, target) || '/',
-        method: options.method || req.method || 'GET',
-        headers,
-        body: options.buffer || (hasBody ? req : null),
+    const request = buildRequest(req, options, target, body)
+    if (!req.headers.expect) server.emit('proxyReq', request, req, res, options)
+    if (options.forward && request.body !== body) body?.destroy()
+    let dispatcher = server.getDispatcher(options, target)
+    if (options.followRedirects) dispatcher = dispatcher.compose(redirect)
+    dispatcher.dispatch(request, {
+      onRequestStart(current) {
+        controller = current
+        if (res.destroyed) abort()
       },
-      {
-        onRequestStart(current) {
-          controller = current
-          if (res.destroyed) abort()
-        },
-        onResponseStart(current, statusCode, responseHeaders, statusMessage) {
-          if (statusCode < 200 || res.headersSent) return
-          stripHopHeaders(responseHeaders)
-          const head: ResponseHead = { statusCode, statusMessage, headers: responseHeaders }
+      onResponseStart(current, statusCode, responseHeaders, statusMessage) {
+        if (statusCode < 200) return
+        stripHopHeaders(responseHeaders)
+        let head: ResponseHead = { statusCode, statusMessage, headers: responseHeaders }
+        if (options.preserveHeaderKeyCase && Array.isArray(current.rawHeaders)) {
+          head.rawHeaders = current.rawHeaders.map((h) =>
+            typeof h === 'string' ? h : h.toString('latin1'),
+          )
+        }
+        if (
+          options.selfHandleResponse ||
+          server.listenerCount('proxyRes') ||
+          server.listenerCount('end')
+        ) {
+          stream = Object.assign(new PassThrough(), head)
+          head = stream
+          const response = stream
+          stream.once('error', () => {}) // Transport errors are delivered via onError.
+          stream.once('close', () => {
+            if (!response.writableFinished) abort()
+          })
+          stream.once('end', () => server.emit('end', req, res, response))
+          server.emit('proxyRes', stream, req, res)
+        }
+        if (options.selfHandleResponse) return
+        if (!res.headersSent) {
           setRedirectHostRewrite(req, res, head, options)
-          if (options.preserveHeaderKeyCase && Array.isArray(current.rawHeaders)) {
-            head.rawHeaders = current.rawHeaders.map((h) =>
-              typeof h === 'string' ? h : h.toString('latin1'),
-            )
-          }
           if (
             options.preserveHeaderKeyCase ||
             options.cookiePathRewrite !== undefined ||
             options.cookieDomainRewrite !== undefined
           ) {
             writeHeaders(req, res, head, options)
-            res.writeHead(statusCode, statusMessage)
-          } else {
-            res.writeHead(statusCode, statusMessage, responseHeaders)
-          }
-        },
-        onResponseData(current, chunk) {
-          if (!res.write(chunk)) {
-            current.pause()
-            res.once('drain', resume)
-          }
-        },
-        onResponseEnd() {
-          cleanup()
-          res.end()
-        },
-        onResponseError(_current, error) {
-          onError(error)
-        },
+            res.writeHead(head.statusCode!, head.statusMessage)
+          } else res.writeHead(head.statusCode!, head.statusMessage, head.headers)
+        }
+        if (stream) {
+          if (res.writableEnded) stream.resume()
+          else stream.pipe(res)
+        }
       },
-    )
+      onResponseData(current, chunk) {
+        const output = stream || res
+        if (!output.write(chunk)) {
+          current.pause()
+          output.once('drain', resume)
+        }
+      },
+      onResponseEnd() {
+        cleanup()
+        if (stream) stream.end()
+        else res.end()
+      },
+      onResponseError(_current, error) {
+        onError(error)
+      },
+    })
   } catch (error) {
     onError(error as Error)
   }

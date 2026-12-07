@@ -104,7 +104,7 @@ describe('#createProxyServer.web() using own http server', function () {
     });
 
     proxy.on('proxyReq', function(proxyReq, req, res, options) {
-      proxyReq.setHeader('X-Special-Proxy-Header', 'foobar');
+      proxyReq.headers['x-special-proxy-header'] = 'foobar';
     });
 
     function requestHandler(req, res) {
@@ -132,7 +132,7 @@ describe('#createProxyServer.web() using own http server', function () {
     });
 
     proxy.on('proxyReq', function(proxyReq, req, res, options) {
-      proxyReq.setHeader('X-Special-Proxy-Header', 'foobar');
+      proxyReq.headers['x-special-proxy-header'] = 'foobar';
     });
 
     function requestHandler(req, res) {

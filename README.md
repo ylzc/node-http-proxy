@@ -4,7 +4,7 @@
 
 # @ijs/http-proxy
 
-`@ijs/http-proxy` is a Node.js 24 fork of [node-http-proxy](https://github.com/http-party/node-http-proxy) with an undici transport for HTTP requests. It supports programmable reverse proxies, load balancers and WebSockets.
+`@ijs/http-proxy` is a Node.js 24 fork of [node-http-proxy](https://github.com/http-party/node-http-proxy) with undici for upstream HTTP requests and WebSocket upgrades. It supports programmable reverse proxies, load balancers and WebSockets.
 
 ### Table of Contents
   * [Installation](#installation)
@@ -158,16 +158,9 @@ var http = require('http'),
 //
 var proxy = httpProxy.createProxyServer({});
 
-// To modify the proxy connection before data is sent, you can listen
-// for the 'proxyReq' event. When the event is fired, you will receive
-// the following arguments:
-// (http.ClientRequest proxyReq, http.IncomingMessage req,
-//  http.ServerResponse res, Object options). This mechanism is useful when
-// you need to modify the proxy request before the proxy connection
-// is made to the target.
-//
-proxy.on('proxyReq', function(proxyReq, req, res, options) {
-  proxyReq.setHeader('X-Special-Proxy-Header', 'foobar');
+// Edit the undici dispatch options before sending the request upstream.
+proxy.on('proxyReq', function(request) {
+  request.headers['x-special-proxy-header'] = 'foobar';
 });
 
 var server = http.createServer(function(req, res) {
@@ -330,12 +323,12 @@ proxyServer.listen(8015);
 
 `httpProxy.createProxyServer` supports the following options:
 
-HTTP requests use an undici Agent with a keep-alive pool per upstream origin, up to 128 connections per origin and a pipeline depth of one. Bodies stream in both directions. WebSocket upgrades, native request/response event listeners (`proxyReq`, `proxyRes`, `end`), `selfHandleResponse`, `forward`, `followRedirects`, `Expect`, `toProxy`, `proxyTimeout`, and custom socket/TLS options use the Node HTTP transport. The proxy selects the transport for each request after the `start` event.
+All upstream HTTP and HTTPS requests and WebSocket upgrades use undici. The default Agent maintains a keep-alive pool per origin with up to 128 connections and a pipeline depth of one. Request and response bodies stream in both directions.
 
-*  **undici** accepts an undici Dispatcher such as a Pool or Agent. Set it to `false` to select the native transport. Callers own dispatchers they supply.
-*  **target**: url string to be parsed with the url module
-*  **forward**: url string to be parsed with the url module
-*  **agent**: object to be passed to http(s).request (see Node's [https agent](http://nodejs.org/api/https.html#https_class_https_agent) and [http agent](http://nodejs.org/api/http.html#http_class_http_agent) objects)
+* **undici** accepts a caller-owned Dispatcher such as an Agent or Pool. Configure connection and TLS settings on that Dispatcher when supplying your own.
+* **agent** and **undici: false** are deprecated and ignored. The first proxy constructed with either option emits one Node.js warning (`IJS_PROXY_LEGACY_TRANSPORT`). Further proxy instances and per-request overrides are silent.
+* **target** is the upstream URL or target options.
+* **forward** sends a copy of the request to a second upstream. With only `forward` configured, the proxy acknowledges the client immediately.
 *  **ssl**: object to be passed to https.createServer()
 *  **ws**: true/false, if you want to proxy websockets
 *  **xfwd**: true/false, adds x-forward headers
@@ -375,9 +368,9 @@ HTTP requests use an undici Agent with a keep-alive pool per upstream origin, up
      }
      ```
 *  **headers**: object with extra headers to be added to target requests.
-*  **proxyTimeout**: timeout (in millis) for outgoing proxy requests
+*  **proxyTimeout**: timeout in milliseconds for receiving upstream response headers and between response body chunks
 *  **timeout**: timeout (in millis) for incoming requests
-*  **followRedirects**: true/false, Default: false - specify whether you want to follow redirects
+*  **followRedirects**: enables undici redirect handling (up to 21 redirects). If a redirect requires replaying an already consumed streaming body, the client receives the redirect response. Defaults to false.
 *  **selfHandleResponse** true/false, if set to true, none of the webOutgoing passes are called and it's your responsibility to appropriately return the response by listening and acting on the `proxyRes` event
 *  **buffer**: stream of data to send as the request body.  Maybe you have some middleware that consumes the request stream before proxying it on e.g.  If you read the body of a request into a field called 'req.rawbody' you could restream this field in the buffer option:
 
@@ -413,9 +406,9 @@ If you are using the `proxyServer.listen` method, the following options are also
 ### Listening for proxy events
 
 * `error`: The error event is emitted if the request to the target fail. **We do not do any error handling of messages passed between client and proxy, and messages passed between proxy and target, so it is recommended that you listen on errors and handle them.**
-* `proxyReq`: This event is emitted before the data is sent. It gives you a chance to alter the proxyReq request object. Applies to "web" connections
-* `proxyReqWs`: This event is emitted before the data is sent. It gives you a chance to alter the proxyReq request object. Applies to "websocket" connections
-* `proxyRes`: This event is emitted if the request to the target got a response.
+* `proxyReq` receives the mutable undici request options before an HTTP request is dispatched. Set fields in `request.headers` or replace `request.body` here.
+* `proxyReqWs` receives the mutable undici request options before a WebSocket upgrade is dispatched.
+* `proxyRes` receives the upstream response as a readable stream with `statusCode`, `statusMessage` and `headers`. Use `selfHandleResponse` to take responsibility for sending the downstream response.
 * `open`: This event is emitted once the proxy websocket was created and piped into the target websocket.
 * `close`: This event is emitted once the proxy websocket was closed.
 * (DEPRECATED) `proxySocket`: Deprecated in favor of `open`.

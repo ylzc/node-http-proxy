@@ -19,6 +19,10 @@
   "type": "module",
   "main": "./dist/http-proxy.js",
   "types": "./dist/http-proxy.d.ts",
+  "publishConfig": {
+    "access": "public",
+    "registry": "https://registry.npmjs.org"
+  },
   "scripts": {
     "mocha": "mocha --exit \"test/*-test.{js,cjs}\"",
     "test": "c8 --include=\"dist/**/*.js\" --reporter=text --reporter=lcov npm run mocha",
@@ -35,12 +39,10 @@
   },
   "dependencies": {
     "eventemitter3": "^5.0.4",
-    "follow-redirects": "^1.16.3",
     "undici": "^8.14.1"
   },
   "devDependencies": {
     "@fastify/http-proxy": "^11.7.2",
-    "@types/follow-redirects": "^1.14.4",
     "@types/node": "^24.19.4",
     "async": "^3.2.6",
     "auto-changelog": "^2.7.0",
@@ -68,9 +70,5 @@
   },
   "engines": {
     "node": ">=24"
-  },
-  "publishConfig": {
-    "access": "public",
-    "registry": "https://registry.npmjs.org"
   }
 }

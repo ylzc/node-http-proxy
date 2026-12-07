@@ -2,16 +2,6 @@ import type { IncomingMessage, ServerResponse } from 'node:http'
 import { authority, resolveTarget } from '../common.js'
 import type { CookieRewrite, ProxyOptions, ResponseHead } from '../types.js'
 
-export function removeChunked(req: IncomingMessage, _res: ServerResponse, upstream: ResponseHead) {
-  if (req.httpVersion === '1.0') delete upstream.headers['transfer-encoding']
-}
-
-export function setConnection(req: IncomingMessage, _res: ServerResponse, upstream: ResponseHead) {
-  if (req.httpVersion === '1.0') upstream.headers.connection = req.headers.connection || 'close'
-  else if (req.httpVersion !== '2.0' && !upstream.headers.connection)
-    upstream.headers.connection = req.headers.connection || 'keep-alive'
-}
-
 const redirectCodes = new Set([201, 301, 302, 307, 308])
 export function setRedirectHostRewrite(
   req: IncomingMessage,
@@ -73,13 +63,4 @@ export function writeHeaders(
     }
     res.setHeader(casing[key] || key, value)
   }
-}
-
-export function writeStatusCode(
-  _req: IncomingMessage,
-  res: ServerResponse,
-  upstream: ResponseHead,
-) {
-  res.statusCode = upstream.statusCode!
-  if (upstream.statusMessage) res.statusMessage = upstream.statusMessage
 }

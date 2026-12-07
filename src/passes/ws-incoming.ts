@@ -1,13 +1,8 @@
-import http, { type IncomingHttpHeaders, type IncomingMessage } from 'node:http'
-import https from 'node:https'
-import type { Socket } from 'node:net'
-import {
-  forwardedHeaders,
-  hasEncryptedConnection,
-  isSSL,
-  setupOutgoing,
-  setupSocket,
-} from '../common.js'
+import type { IncomingHttpHeaders, IncomingMessage } from 'node:http'
+import { Socket } from 'node:net'
+import type { Dispatcher } from 'undici'
+import { forwardedHeaders, hasEncryptedConnection, setupSocket } from '../common.js'
+import { buildRequest, stripHopHeaders, proxyError } from '../undici.js'
 import type { ResolvedOptions, WsPass } from '../types.js'
 
 export function checkMethodAndHeader(req: IncomingMessage, socket: Socket) {
@@ -32,34 +27,74 @@ function httpHead(status: string, headers: IncomingHttpHeaders) {
 export const stream: WsPass = function stream(req, socket, options, head, server, callback) {
   setupSocket(socket)
   if (head?.length) socket.unshift(head)
-  const transport = isSSL.test(options.target!.protocol || '') ? https : http
-  const proxyReq = transport.request(setupOutgoing({ ...options.ssl }, options, req))
-  server.emit('proxyReqWs', proxyReq, req, socket, options, head)
-  function onError(error: Error) {
+  const target = options.target!
+  let controller: Dispatcher.DispatchController | undefined
+  const resume = () => controller?.resume()
+  const cancel = () => controller?.abort(new Error('downstream socket closed'))
+  const cleanup = () => {
+    socket.off('close', cancel)
+    socket.off('drain', resume)
+    socket.off('error', cancel)
+  }
+  const onError = (cause: Error) => {
+    cleanup()
+    if (socket.destroyed) return
+    socket.end()
+    const error = proxyError(cause)
     if (callback) callback(error, req, socket)
     else server.emit('error', error, req, socket)
-    socket.end()
   }
-  proxyReq.on('error', onError)
-  proxyReq.on('response', (response) => {
-    socket.write(
-      httpHead(
-        `HTTP/${response.httpVersion} ${response.statusCode} ${response.statusMessage}`,
-        response.headers,
-      ),
-    )
-    response.pipe(socket)
-  })
-  proxyReq.on('upgrade', (response, upstream, proxyHead) => {
-    upstream.on('error', onError)
-    upstream.once('end', () => server.emit('close', response, upstream, proxyHead))
-    socket.on('error', () => upstream.end())
-    setupSocket(upstream)
-    if (proxyHead.length) upstream.unshift(proxyHead)
-    socket.write(httpHead('HTTP/1.1 101 Switching Protocols', response.headers))
-    upstream.pipe(socket).pipe(upstream)
-    server.emit('open', upstream)
-    server.emit('proxySocket', upstream)
-  })
-  proxyReq.end()
+  socket.once('close', cancel)
+  socket.once('error', cancel)
+  try {
+    const request = { ...buildRequest(req, options, target), upgrade: 'websocket', allowH2: false }
+    server.emit('proxyReqWs', request, req, socket, options, head)
+    server.getDispatcher(options, target).dispatch(request, {
+      onRequestStart(current) {
+        controller = current
+        if (socket.destroyed) cancel()
+      },
+      onRequestUpgrade(_current, statusCode, headers, upstream) {
+        cleanup()
+        if (socket.destroyed) {
+          upstream.destroy()
+          return
+        }
+        if (upstream instanceof Socket) setupSocket(upstream)
+        upstream.on('error', onError)
+        socket.on('error', () => upstream.destroy())
+        socket.once('close', () => upstream.destroy())
+        upstream.once('close', () => {
+          socket.end()
+          server.emit('close', { statusCode, headers }, upstream, Buffer.alloc(0))
+        })
+        socket.write(httpHead('HTTP/1.1 101 Switching Protocols', headers), 'latin1')
+        upstream.pipe(socket).pipe(upstream)
+        server.emit('open', upstream)
+        server.emit('proxySocket', upstream)
+      },
+      // A server may reject the handshake with a regular HTTP response.
+      onResponseStart(_current, code, headers, reason) {
+        if (code < 200) return
+        stripHopHeaders(headers)
+        headers.connection = 'close'
+        socket.write(httpHead(`HTTP/1.1 ${code} ${reason || ''}`, headers), 'latin1')
+      },
+      onResponseData(current, chunk) {
+        if (!socket.write(chunk)) {
+          current.pause()
+          socket.once('drain', resume)
+        }
+      },
+      onResponseEnd() {
+        cleanup()
+        socket.end()
+      },
+      onResponseError(_current, err) {
+        onError(err)
+      },
+    })
+  } catch (error) {
+    onError(error as Error)
+  }
 }

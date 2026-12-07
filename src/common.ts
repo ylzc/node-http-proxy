@@ -1,12 +1,10 @@
 import type { IncomingMessage } from 'node:http'
-import type { RequestOptions } from 'node:https'
 import { isIPv6, type Socket } from 'node:net'
 import { urlToHttpOptions } from 'node:url'
 import type { TLSSocket } from 'node:tls'
 import type { ProxyOptions, ResolvedOptions, Target } from './types.js'
 
 export const isSSL = /^(?:https|wss):?$/
-const upgradeHeader = /(^|,)\s*upgrade\s*($|,)/i
 
 export function resolveTarget(target: ProxyOptions['target']): Target | undefined {
   if (typeof target === 'string') {
@@ -59,40 +57,6 @@ export function authority(
     return host + ':' + port
   }
   return host
-}
-
-export function setupOutgoing(
-  outgoing: RequestOptions,
-  options: ResolvedOptions,
-  req: IncomingMessage,
-  dest: 'target' | 'forward' = 'target',
-) {
-  const target = resolveTarget(options[dest])!
-  const tls = isSSL.test(target.protocol || '')
-  const headers = { ...req.headers, ...options.headers }
-  if (!options.agent && !upgradeHeader.test(String(headers.connection)))
-    headers.connection = 'close'
-  if (options.changeOrigin) headers.host = authority(target)
-  return Object.assign(outgoing, {
-    host: target.host,
-    hostname: target.hostname,
-    port: target.port || (tls ? 443 : 80),
-    socketPath: target.socketPath,
-    pfx: target.pfx,
-    key: target.key,
-    passphrase: target.passphrase,
-    cert: target.cert,
-    ca: options.ca ?? target.ca,
-    ciphers: target.ciphers,
-    secureProtocol: target.secureProtocol,
-    ...(tls && { rejectUnauthorized: options.secure !== false }),
-    method: options.method || req.method,
-    headers,
-    auth: options.auth,
-    agent: options.agent || false,
-    localAddress: options.localAddress,
-    path: outgoingPath(req, options, target),
-  })
 }
 
 export function setupSocket(socket: Socket) {

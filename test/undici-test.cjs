@@ -2,6 +2,7 @@ const assert = require('node:assert/strict')
 const { once } = require('node:events')
 const http = require('node:http')
 const { buffer } = require('node:stream/consumers')
+const { mock } = require('node:test')
 const { Pool } = require('undici')
 const ProxyServer = require('..')
 
@@ -32,6 +33,111 @@ describe('undici HTTP transport', function () {
       server.close()
     }
     if (proxy) await new Promise((resolve) => proxy.close(resolve))
+  })
+
+  it('warns once at construction for legacy transport options and stays silent during requests', async () => {
+    // Load fresh module state so the assertion is independent of other proxy suites.
+    const { ProxyServer: FreshProxy } = await import('../dist/http-proxy.js?startup-warning')
+    const target = await listen((_req, res) => res.end('ok'))
+    const legacy = { agent: new http.Agent(), undici: false }
+    const nativeRequest = mock.method(legacy.agent, 'addRequest')
+    const warning = mock.method(process, 'emitWarning', () => {})
+    try {
+      proxy = new FreshProxy({ target })
+      const url = await listen((req, res) => proxy.web(req, res, legacy))
+      for (let i = 0; i < 2; i++) {
+        const [res] = await once(http.get(url), 'response')
+        assert.equal((await buffer(res)).toString(), 'ok')
+      }
+      assert.equal(warning.mock.callCount(), 0)
+      await new Promise((resolve) => proxy.close(resolve))
+
+      proxy = new FreshProxy({ target, agent: legacy.agent })
+      assert.equal(warning.mock.callCount(), 1)
+      assert.equal(warning.mock.calls[0].arguments[1].code, 'IJS_PROXY_LEGACY_TRANSPORT')
+      for (const options of [{ undici: false }, legacy]) {
+        const other = new FreshProxy(options)
+        await new Promise((resolve) => other.close(resolve))
+        const [res] = await once(http.get(url), 'response')
+        assert.equal((await buffer(res)).toString(), 'ok')
+      }
+      assert.equal(warning.mock.callCount(), 1)
+      assert.equal(nativeRequest.mock.callCount(), 0)
+    } finally {
+      warning.mock.restore()
+      nativeRequest.mock.restore()
+      legacy.agent.destroy()
+    }
+  })
+
+  it('streams a chunked upload to both the target and the forward destination', async () => {
+    const mirrored = Promise.withResolvers()
+    const forward = await listen(async (req, res) => {
+      req.pipe(res)
+      mirrored.resolve(await buffer(req))
+    })
+    const target = await listen((req, res) => req.pipe(res))
+    const url = await start(target, { forward })
+    const req = http.request(url, { method: 'POST' })
+    const response = once(req, 'response')
+    req.write('first')
+    const [res] = await response
+    const echoed = buffer(res)
+    const last = Buffer.alloc(256 * 1024, 120)
+    req.end(last)
+    const expected = Buffer.concat([Buffer.from('first'), last])
+    assert.deepEqual(await echoed, expected)
+    assert.deepEqual(await mirrored.promise, expected)
+  })
+
+  it('forwards a rejected WebSocket handshake and its HTTP body', async () => {
+    const target = await listen((_req, res) => {
+      res.writeHead(403, { 'x-reason': 'forbidden' })
+      res.write('access ')
+      res.end('denied')
+    })
+    proxy = new ProxyServer({ target, ws: true }).listen(0, '127.0.0.1')
+    await once(proxy._server, 'listening')
+    const [res] = await once(
+      http.get({
+        host: '127.0.0.1',
+        port: proxy._server.address().port,
+        headers: { connection: 'upgrade', upgrade: 'websocket' },
+      }),
+      'response',
+    )
+    assert.equal(res.statusCode, 403)
+    assert.equal(res.headers['x-reason'], 'forbidden')
+    assert.equal((await buffer(res)).toString(), 'access denied')
+  })
+
+  it('uses a caller-owned dispatcher for redirects and response hooks', async () => {
+    const target = await listen((req, res) => {
+      if (req.url === '/') res.writeHead(302, { location: '/final' })
+      res.end(req.headers['x-proxy'])
+    })
+    const pool = new Pool(target)
+    try {
+      // Only the supplied Pool can route this origin to the local server.
+      proxy = new ProxyServer({
+        target: 'http://upstream.invalid',
+        undici: pool,
+        followRedirects: true,
+      })
+      const url = await listen((req, res) => proxy.web(req, res, { undici: false }))
+      proxy.on('proxyReq', (request) => {
+        request.headers['x-proxy'] = 'forwarded'
+      })
+      proxy.on('proxyRes', (response) => {
+        response.headers['x-final'] = 'yes'
+      })
+      const [res] = await once(http.get(url), 'response')
+      assert.equal(res.statusCode, 200)
+      assert.equal(res.headers['x-final'], 'yes')
+      assert.equal((await buffer(res)).toString(), 'forwarded')
+    } finally {
+      await pool.destroy()
+    }
   })
 
   it('reuses upstream sockets across independent downstream connections', async () => {

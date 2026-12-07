@@ -24,11 +24,7 @@
 
 */
 
-var https = require('https'),
-    http  = require('http'),
-    util  = require('util'),
-    path  = require('path'),
-    fs    = require('fs'),
+var util = require('util'),
     colors = require('colors'),
     httpProxy = require('../../lib/http-proxy');
 
@@ -37,7 +33,6 @@ var https = require('https'),
 //
 httpProxy.createProxyServer({
   target: 'https://google.com',
-  agent  : https.globalAgent,
   headers: {
     host: 'google.com'
   }

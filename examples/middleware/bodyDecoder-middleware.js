@@ -41,7 +41,7 @@ proxy.on('proxyReq', function(proxyReq, req, res, options) {
     return;
   }
 
-  var contentType = proxyReq.getHeader('Content-Type');
+  var contentType = proxyReq.headers['content-type'];
   var bodyData;
 
   if (contentType === 'application/json') {
@@ -53,8 +53,8 @@ proxy.on('proxyReq', function(proxyReq, req, res, options) {
   }
 
   if (bodyData) {
-    proxyReq.setHeader('Content-Length', Buffer.byteLength(bodyData));
-    proxyReq.write(bodyData);
+    proxyReq.headers['content-length'] = String(Buffer.byteLength(bodyData));
+    proxyReq.body = bodyData;
   }
 });
 

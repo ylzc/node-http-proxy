@@ -1,5 +1,5 @@
 {
-  "name": "http-proxy",
+  "name": "@ijs/http-proxy",
   "version": "1.18.1",
   "description": "HTTP proxying for the masses",
   "license": "MIT",
@@ -9,7 +9,7 @@
   ],
   "repository": {
     "type": "git",
-    "url": "https://github.com/http-party/node-http-proxy.git"
+    "url": "https://github.com/ylzc/node-http-proxy.git"
   },
   "files": [
     "dist",
@@ -50,6 +50,7 @@
     "expect.js": "~0.3.1",
     "express": "^5",
     "fastify": "^5",
+    "http-proxy": "^1.18.1",
     "mocha": "^11",
     "oxfmt": "^0.81.0",
     "oxlint": "^1.96.0",

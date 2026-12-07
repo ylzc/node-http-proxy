@@ -2,11 +2,9 @@
   <img src="https://raw.github.com/http-party/node-http-proxy/master/doc/logo.png"/>
 </p>
 
-# node-http-proxy [![Build Status](https://travis-ci.org/http-party/node-http-proxy.svg?branch=master)](https://travis-ci.org/http-party/node-http-proxy) [![codecov](https://codecov.io/gh/http-party/node-http-proxy/branch/master/graph/badge.svg)](https://codecov.io/gh/http-party/node-http-proxy)
+# @ijs/http-proxy
 
-`node-http-proxy` is an HTTP programmable proxying library that supports
-websockets. It is suitable for implementing components such as reverse
-proxies and load balancers.
+`@ijs/http-proxy` is a Node.js 24 fork of [node-http-proxy](https://github.com/http-party/node-http-proxy) with an undici transport for HTTP requests. It supports programmable reverse proxies, load balancers and WebSockets.
 
 ### Table of Contents
   * [Installation](#installation)
@@ -32,7 +30,7 @@ proxies and load balancers.
 
 ### Installation
 
-Install with `npm install http-proxy` on Node.js 24 or later. The package ships ESM and TypeScript declarations. Node.js 24 also supports the existing `require('http-proxy')` constructor and factory methods.
+Install with `npm install @ijs/http-proxy` on Node.js 24 or later. The package ships ESM and TypeScript declarations. Node.js 24 also supports the existing `require('@ijs/http-proxy')` constructor and factory methods.
 
 
 **[Back to top](#table-of-contents)**
@@ -49,7 +47,7 @@ A new proxy is created by calling `createProxyServer` and passing
 an `options` object as argument (see [Options](#options)).
 
 ```javascript
-import { createProxyServer } from 'http-proxy';
+import { createProxyServer } from '@ijs/http-proxy';
 
 const proxy = createProxyServer(options); // See (†)
 ```
@@ -98,7 +96,7 @@ to the client.
 
 ```js
 var http = require('http'),
-    httpProxy = require('http-proxy');
+    httpProxy = require('@ijs/http-proxy');
 //
 // Create your proxy server and set the target in the options.
 //
@@ -123,7 +121,7 @@ and also you can put your own logic to handle the request.
 
 ```js
 var http = require('http'),
-    httpProxy = require('http-proxy');
+    httpProxy = require('@ijs/http-proxy');
 
 //
 // Create a proxy server with custom application logic
@@ -153,7 +151,7 @@ modifies the outgoing proxy request by adding a special header.
 
 ```js
 var http = require('http'),
-    httpProxy = require('http-proxy');
+    httpProxy = require('@ijs/http-proxy');
 
 //
 // Create a proxy server with custom application logic
@@ -197,7 +195,7 @@ Sometimes when you have received a HTML/XML document from the server of origin y
 
 ```js
 var http = require('http'),
-    httpProxy = require('http-proxy');
+    httpProxy = require('@ijs/http-proxy');
 
 //
 // Create a proxy server with latency
@@ -387,7 +385,7 @@ HTTP requests use an undici Agent with a keep-alive pool per upstream origin, up
     'use strict';
 
     const streamify = require('stream-array');
-    const HttpProxy = require('http-proxy');
+    const HttpProxy = require('@ijs/http-proxy');
     const proxy = new HttpProxy();
 
     module.exports = (req, res, next) => {
@@ -423,7 +421,7 @@ If you are using the `proxyServer.listen` method, the following options are also
 * (DEPRECATED) `proxySocket`: Deprecated in favor of `open`.
 
 ```js
-var httpProxy = require('http-proxy');
+var httpProxy = require('@ijs/http-proxy');
 // Error example
 //
 // Http Proxy Server with bad target
@@ -533,7 +531,7 @@ $ npm run lint
 $ npm run fmt:check
 ```
 
-The [HTTP benchmark](benchmark/README.md) compares Express 5 + node-http-proxy with Fastify + @fastify/http-proxy.
+The [HTTP benchmark](benchmark/README.md) compares Express 5 with `@ijs/http-proxy`, Express 5 with the original `http-proxy`, and Fastify with `@fastify/http-proxy`.
 
 #### Logo
 
@@ -543,7 +541,7 @@ Logo created by [Diego Pasquali](http://dribbble.com/diegopq)
 
 ### Contributing and Issues
 
-* Read carefully our [Code Of Conduct](https://github.com/http-party/node-http-proxy/blob/master/CODE_OF_CONDUCT.md)
+* Read carefully our [Code Of Conduct](CODE_OF_CONDUCT.md)
 * Search on Google/Github
 * If you can't find anything, open an issue
 * If you feel comfortable about fixing the issue, fork the repo

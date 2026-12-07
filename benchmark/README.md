@@ -17,11 +17,11 @@ CONNECTIONS=100 WARMUP=10 DURATION=30 ROUNDS=5 npm run benchmark
 
 ## Sample run
 
-Node.js 24.22.3 on Linux x64 with a four-CPU quota, using the default workload and the versions in the lockfile. Both stacks used undici 7.30.5.
+Node.js 24.22.3 on Linux x64 with a four-CPU quota, using the default workload and the versions in the lockfile. The local node-http-proxy build used undici 8.14.1. The Fastify stack used @fastify/reply-from 12.9.2 with undici 7.30.5.
 
 | Stack | Round 1 req/s | Round 2 req/s | Round 3 req/s | Median req/s | Median of round p99 latencies |
 | --- | ---: | ---: | ---: | ---: | ---: |
-| Express 5.3.0 + local node-http-proxy | 21,316 | 18,020 | 19,884 | 19,884 | 6 ms |
-| Fastify 5.12.8 + @fastify/http-proxy 11.7.2 | 11,227 | 10,006 | 14,464 | 11,227 | 10 ms |
+| Express 5.3.0 + local node-http-proxy | 19,127 | 19,546 | 19,481 | 19,481 | 5 ms |
+| Fastify 5.12.8 + @fastify/http-proxy 11.7.2 | 13,913 | 13,208 | 14,419 | 13,913 | 8 ms |
 
-The ratio of median throughput was 1.77 for this loopback GET workload. All six measured samples passed the status, body, timeout and error checks.
+The ratio of median throughput was 1.40 for this loopback GET workload. All six measured samples passed the status, body, timeout and error checks.

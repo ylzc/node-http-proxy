@@ -1,37 +1,29 @@
-# Benchmarking `node-http-proxy`
+# HTTP proxy benchmark
 
-The long-term goal of these scripts and documentation is to provide a consistent and well understood benchmarking process for `node-http-proxy` so that performance does not degrade over time. They were initially created to compare the performance of `v0.10.3` and `v1.0.0` (which was a significant rewrite).
+Run on Node.js 24 from the repository root.
 
-## Pre-requisites
-
-All benchmarking shall be done with [wrk](https://github.com/wg/wrk) which _is the same tool used for performance testing by the node.js core team._ **Make sure you have `wrk` installed before continuing**.
-
-```
-$ wrk
-Usage: wrk <options> <url>                            
-  Options:                                            
-    -c, --connections <N>  Connections to keep open   
-    -d, --duration    <T>  Duration of test           
-    -t, --threads     <N>  Number of threads to use   
-                                                      
-    -s, --script      <S>  Load Lua script file       
-    -H, --header      <H>  Add header to request      
-        --latency          Print latency statistics   
-        --timeout     <T>  Socket/request timeout     
-    -v, --version          Print version details      
-                                                      
-  Numeric arguments may include a SI unit (1k, 1M, 1G)
-  Time arguments may include a time unit (2s, 2m, 2h)
+```sh
+npm ci
+npm run benchmark
 ```
 
-## Benchmarks
+The runner starts one Node HTTP upstream, Express 5 with the local build of node-http-proxy, and Fastify with the published @fastify/http-proxy plugin. Each server and the autocannon load generator runs in its own process on loopback. Both proxies use their default undici pools. The upstream returns the same 12-byte body for every GET. Each sample checks the response body, status and transport errors.
 
-1. [Simple HTTP benchmark](#simple-http)
+The repository declares undici `^8`. A scoped npm override makes @fastify/reply-from use that same dependency. Run `npm ci` to reproduce the shared version in the lockfile and `npm ls undici` to check both dependency paths.
 
-### Simple HTTP
+The default workload uses 64 keep-alive clients, pipeline depth 1, a 3-second warm-up per stack and three 10-second measurements per stack. The runner alternates the measurement order across rounds and prints requests per second, p99 latency, and the ratio of median throughputs. Override the settings for longer measurements.
 
-_This benchmark requires three terminals running:_
+```sh
+CONNECTIONS=100 WARMUP=10 DURATION=30 ROUNDS=5 npm run benchmark
+```
 
-1. **A proxy server:** `node benchmark/scripts/proxy.js`
-2. **A target server:** `node benchmark/scripts/hello.js`
-3. **A wrk process:** `wrk -c 20 -d5m -t 2 http://127.0.0.1:8000`
+## Sample run
+
+Node.js 24.22.3 on Linux x64 with a four-CPU quota, using the default workload and the versions in the lockfile. Both the local node-http-proxy build and Fastify's @fastify/reply-from 12.9.2 used undici 8.14.1.
+
+| Stack | Round 1 req/s | Round 2 req/s | Round 3 req/s | Median req/s | Median of round p99 latencies |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Express 5.3.0 + local node-http-proxy | 22,273 | 19,628 | 20,606 | 20,606 | 5 ms |
+| Fastify 5.12.8 + @fastify/http-proxy 11.7.2 | 13,046 | 12,388 | 12,985 | 12,985 | 15 ms |
+
+The ratio of median throughput was 1.59 for this loopback GET workload. All six measured samples passed the status, body, timeout and error checks.

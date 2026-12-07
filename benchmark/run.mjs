@@ -59,7 +59,7 @@ function median(values) {
 try {
   const upstream = await start('upstream')
   const stacks = []
-  for (const name of ['express', 'fastify']) {
+  for (const name of ['@ijs/http-proxy', 'http-proxy', '@fastify/http-proxy']) {
     stacks.push({ name, url: await start(name, upstream), samples: [] })
   }
   console.log(
@@ -67,17 +67,21 @@ try {
   )
   for (const { url } of stacks) await measure(url, warmup)
   for (let round = 0; round < rounds; round++) {
-    for (const stack of round % 2 ? stacks.toReversed() : stacks) {
+    const first = round % stacks.length
+    for (const stack of [...stacks.slice(first), ...stacks.slice(0, first)]) {
       const sample = await measure(stack.url, duration)
       stack.samples.push(sample)
       console.log(`Round ${round + 1} ${stack.name}: ${sample.rps} req/s, p99 ${sample.p99} ms`)
     }
   }
-  const [express, fastify] = stacks.map(({ samples }) => median(samples.map((s) => s.rps)))
-  console.log(
-    `Median throughput: Express 5 + node-http-proxy ${express} req/s, Fastify + @fastify/http-proxy ${fastify} req/s`,
-  )
-  console.log(`Express / Fastify: ${((100 * express) / fastify).toFixed(1)}%`)
+  const [fork, original, fastify] = stacks.map(({ name, samples }) => {
+    const rps = median(samples.map((sample) => sample.rps))
+    const p99 = median(samples.map((sample) => sample.p99))
+    console.log(`Median ${name}: ${rps} req/s, p99 ${p99} ms`)
+    return rps
+  })
+  console.log(`@ijs/http-proxy / http-proxy: ${(fork / original).toFixed(2)}×`)
+  console.log(`@ijs/http-proxy / @fastify/http-proxy: ${(fork / fastify).toFixed(2)}×`)
 } finally {
   for (const child of children) child.kill()
 }
